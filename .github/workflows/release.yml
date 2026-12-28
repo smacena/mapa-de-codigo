@@ -1,0 +1,73 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag da release (ex.: v0.1.0)"
+        required: true
+        default: "v0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14 # Apple Silicon (arm64) — Mac M1
+            name: mapa-macos-arm64
+          - os: ubuntu-latest
+            name: mapa-linux-x86_64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Rust estável
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - name: Testes
+        run: cargo test --release
+
+      - name: Compilar
+        run: cargo build --release
+
+      - name: Empacotar
+        run: |
+          mkdir -p dist
+          cp target/release/mapa dist/mapa
+          cp README.md dist/ 2>/dev/null || true
+          tar -czf "${{ matrix.name }}.tar.gz" -C dist mapa README.md || tar -czf "${{ matrix.name }}.tar.gz" -C dist mapa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ matrix.name }}.tar.gz
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Checksums
+        run: cd artifacts && sha256sum *.tar.gz > SHA256SUMS && cat SHA256SUMS
+
+      - name: Publicar release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          gh release create "$TAG" artifacts/*.tar.gz artifacts/SHA256SUMS \
+            --repo "${{ github.repository }}" \
+            --title "mapa $TAG" \
+            --notes "Binários do mapa-de-codigo: macOS arm64 (Apple Silicon) e Linux x86_64. Confira o SHA256SUMS antes de usar." \
+          || gh release upload "$TAG" artifacts/*.tar.gz artifacts/SHA256SUMS \
+            --repo "${{ github.repository }}" --clobber
