@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-index:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Rust estável
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - name: Testes
+        run: cargo test --release
+
+      - name: Compilar
+        run: cargo build --release
+
+      - name: Indexar o próprio repositório
+        run: ./target/release/mapa index-local . --repo "${{ github.repository }}" --out mapa-index.json
+
+      - name: Conferir o índice
+        run: ./target/release/mapa status --index mapa-index.json
+
+      - name: Publicar o índice como artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mapa-index
+          path: mapa-index.json
+          retention-days: 30
+
+      # Opcional: enviar o índice para o seu servidor mapa.
+      # Descomente e crie os segredos MAPA_SERVER_URL e MAPA_TOKEN no repo.
+      # - name: Enviar índice ao servidor
+      #   env:
+      #     MAPA_SERVER_URL: ${{ secrets.MAPA_SERVER_URL }}
+      #     MAPA_TOKEN: ${{ secrets.MAPA_TOKEN }}
+      #   run: |
+      #     curl -fsSL -H "Authorization: Bearer $MAPA_TOKEN" \
+      #       -H "Content-Type: application/json" \
+      #       --data-binary @mapa-index.json "$MAPA_SERVER_URL/index"
