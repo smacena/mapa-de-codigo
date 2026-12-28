@@ -1,0 +1,5 @@
+/target/
+mapa-index.json
+*.json.tmp
+/instancia/
+.DS_Store
